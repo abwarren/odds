@@ -1,0 +1,20 @@
+apiVersion: 1
+
+datasources:
+  - name: OddsDB
+    type: postgres
+    uid: odds_postgres
+    url: postgres:5432
+    user: odds_user
+    secureJsonData:
+      password: odds_pass
+    jsonData:
+      database: odds
+      sslmode: disable
+      maxOpenConns: 10
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+      postgresVersion: 1600
+      timescaledb: false
+    editable: true
+    isDefault: true

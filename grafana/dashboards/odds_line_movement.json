@@ -1,0 +1,80 @@
+{
+  "title": "Line Movement",
+  "uid": "odds-line-movement",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-24h", "to": "now" },
+  "timezone": "browser",
+  "tags": ["odds", "line-movement"],
+  "templating": {
+    "list": [
+      {
+        "name": "sport",
+        "label": "Sport",
+        "type": "query",
+        "datasource": { "uid": "odds_postgres" },
+        "query": "SELECT name FROM sports ORDER BY name",
+        "refresh": 1,
+        "includeAll": false,
+        "current": {}
+      },
+      {
+        "name": "event",
+        "label": "Event",
+        "type": "query",
+        "datasource": { "uid": "odds_postgres" },
+        "query": "SELECT home_team || ' vs ' || away_team FROM events e JOIN sports s ON s.id = e.sport_id WHERE s.name = '$sport' ORDER BY starts_at",
+        "refresh": 1,
+        "includeAll": false,
+        "current": {}
+      },
+      {
+        "name": "market",
+        "label": "Market",
+        "type": "query",
+        "datasource": { "uid": "odds_postgres" },
+        "query": "SELECT label FROM markets ORDER BY id",
+        "refresh": 1,
+        "includeAll": false,
+        "current": {}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Line Movement — $event — $market",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 10 },
+      "datasource": { "uid": "odds_postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "lineWidth": 2, "fillOpacity": 5, "spanNulls": true }
+        }
+      },
+      "options": {
+        "tooltip": { "mode": "multi", "sort": "desc" },
+        "legend": { "displayMode": "table", "placement": "right", "calcs": ["first", "last", "mean"] }
+      },
+      "targets": [{
+        "rawSql": "SELECT\n  o.recorded_at AS time,\n  b.name || ' (' || o.outcome_label || ')' AS metric,\n  o.price AS value\nFROM odds o\nJOIN bookmakers b ON b.id = o.bookmaker_id\nJOIN events e ON e.id = o.event_id\nJOIN sports s ON s.id = e.sport_id\nJOIN markets m ON m.id = o.market_id\nWHERE s.name = '$sport'\n  AND (e.home_team || ' vs ' || e.away_team) = '$event'\n  AND m.label = '$market'\n  AND o.recorded_at BETWEEN $__timeFrom() AND $__timeTo()\nORDER BY time, metric",
+        "format": "time_series",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 2,
+      "title": "Opening vs Current Price by Bookmaker",
+      "type": "table",
+      "gridPos": { "x": 0, "y": 10, "w": 24, "h": 8 },
+      "datasource": { "uid": "odds_postgres" },
+      "targets": [{
+        "rawSql": "WITH event_id_cte AS (\n  SELECT e.id\n  FROM events e\n  JOIN sports s ON s.id = e.sport_id\n  WHERE s.name = '$sport'\n    AND (e.home_team || ' vs ' || e.away_team) = '$event'\n  LIMIT 1\n),\nopening AS (\n  SELECT bookmaker_id, outcome_label, price AS open_price\n  FROM odds\n  WHERE event_id = (SELECT id FROM event_id_cte)\n    AND market_id = (SELECT id FROM markets WHERE label = '$market')\n    AND recorded_at = (\n      SELECT MIN(recorded_at) FROM odds\n      WHERE event_id = (SELECT id FROM event_id_cte)\n    )\n),\nclosing AS (\n  SELECT bookmaker_id, outcome_label, price AS current_price\n  FROM odds\n  WHERE event_id = (SELECT id FROM event_id_cte)\n    AND market_id = (SELECT id FROM markets WHERE label = '$market')\n    AND recorded_at = (\n      SELECT MAX(recorded_at) FROM odds\n      WHERE event_id = (SELECT id FROM event_id_cte)\n    )\n)\nSELECT\n  b.name AS bookmaker,\n  c.outcome_label AS side,\n  o.open_price,\n  c.current_price,\n  c.current_price - o.open_price AS movement\nFROM closing c\nJOIN opening o ON o.bookmaker_id = c.bookmaker_id AND o.outcome_label = c.outcome_label\nJOIN bookmakers b ON b.id = c.bookmaker_id\nORDER BY bookmaker, side",
+        "format": "table",
+        "refId": "A"
+      }]
+    }
+  ]
+}

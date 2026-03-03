@@ -1,0 +1,142 @@
+{
+  "title": "Sports Odds Overview",
+  "uid": "odds-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": { "from": "now-48h", "to": "now" },
+  "timezone": "browser",
+  "tags": ["odds", "sports"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Total Odds Snapshots (last 48h)",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "uid": "odds_postgres" },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "targets": [{
+        "rawSql": "SELECT COUNT(*) AS value FROM odds WHERE recorded_at > NOW() - INTERVAL '48 hours'",
+        "format": "table",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 2,
+      "title": "Active Events",
+      "type": "stat",
+      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "uid": "odds_postgres" },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "targets": [{
+        "rawSql": "SELECT COUNT(*) AS value FROM events WHERE status IN ('scheduled','live')",
+        "format": "table",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 3,
+      "title": "Bookmakers Tracked",
+      "type": "stat",
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+      "datasource": { "uid": "odds_postgres" },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "targets": [{
+        "rawSql": "SELECT COUNT(DISTINCT bookmaker_id) AS value FROM odds WHERE recorded_at > NOW() - INTERVAL '1 hour'",
+        "format": "table",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 4,
+      "title": "Moneyline Movement — Home Team (select event below)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 4, "w": 24, "h": 9 },
+      "datasource": { "uid": "odds_postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "lineWidth": 2, "fillOpacity": 10 }
+        }
+      },
+      "options": {
+        "tooltip": { "mode": "multi" },
+        "legend": { "displayMode": "list", "placement": "bottom" }
+      },
+      "targets": [{
+        "rawSql": "SELECT\n  o.recorded_at AS time,\n  b.name AS metric,\n  o.price AS value\nFROM odds o\nJOIN bookmakers b ON b.id = o.bookmaker_id\nJOIN events e ON e.id = o.event_id\nWHERE o.market_id = 1\n  AND o.outcome_label = 'home'\n  AND o.event_id = (\n    SELECT id FROM events ORDER BY starts_at LIMIT 1\n  )\n  AND o.recorded_at BETWEEN $__timeFrom() AND $__timeTo()\nORDER BY time, metric",
+        "format": "time_series",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 5,
+      "title": "Best Available Moneyline by Event",
+      "type": "table",
+      "gridPos": { "x": 0, "y": 13, "w": 24, "h": 8 },
+      "datasource": { "uid": "odds_postgres" },
+      "options": {
+        "sortBy": [{ "displayName": "sport", "desc": false }]
+      },
+      "targets": [{
+        "rawSql": "SELECT\n  sport,\n  home_team || ' vs ' || away_team AS matchup,\n  TO_CHAR(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS starts_at,\n  outcome_label AS side,\n  best_price,\n  market\nFROM best_odds\nWHERE market = 'Moneyline'\nORDER BY sport, starts_at, outcome_label",
+        "format": "table",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 6,
+      "title": "Odds Volume by Bookmaker (last 24h)",
+      "type": "piechart",
+      "gridPos": { "x": 0, "y": 21, "w": 8, "h": 8 },
+      "datasource": { "uid": "odds_postgres" },
+      "options": { "pieType": "donut", "displayLabels": ["name", "percent"] },
+      "targets": [{
+        "rawSql": "SELECT b.name AS label, COUNT(*) AS value\nFROM odds o\nJOIN bookmakers b ON b.id = o.bookmaker_id\nWHERE o.recorded_at > NOW() - INTERVAL '24 hours'\nGROUP BY b.name\nORDER BY value DESC",
+        "format": "table",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 7,
+      "title": "Events by Sport",
+      "type": "piechart",
+      "gridPos": { "x": 8, "y": 21, "w": 8, "h": 8 },
+      "datasource": { "uid": "odds_postgres" },
+      "options": { "pieType": "pie", "displayLabels": ["name", "percent"] },
+      "targets": [{
+        "rawSql": "SELECT s.name AS label, COUNT(*) AS value\nFROM events e\nJOIN sports s ON s.id = e.sport_id\nGROUP BY s.name\nORDER BY value DESC",
+        "format": "table",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 8,
+      "title": "Spread Point Distribution",
+      "type": "histogram",
+      "gridPos": { "x": 16, "y": 21, "w": 8, "h": 8 },
+      "datasource": { "uid": "odds_postgres" },
+      "options": {
+        "bucketSize": "auto",
+        "fillOpacity": 80
+      },
+      "targets": [{
+        "rawSql": "SELECT point AS value\nFROM odds\nWHERE market_id = 2\n  AND outcome_label = 'home'\n  AND recorded_at > NOW() - INTERVAL '24 hours'",
+        "format": "table",
+        "refId": "A"
+      }]
+    }
+  ]
+}
